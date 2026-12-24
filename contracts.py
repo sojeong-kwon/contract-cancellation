@@ -1,4 +1,4 @@
-"""공급계약 공시 → 표 형태 데이터. 노트북 02에서 불러 씁니다."""
+"""공급계약 공시 파싱, 해지 공시 매칭"""
 import json, re, zipfile
 from difflib import SequenceMatcher
 import numpy as np, pandas as pd
@@ -16,7 +16,7 @@ def load(path):
     return lst, docs
 
 def pick(rows, *labels):
-    """표에서 이름이 labels 중 하나로 시작하는 칸의 오른쪽 값을 찾는다."""
+    """항목명이 labels로 시작하는 행의 값 반환"""
     for lab in labels:
         for r in rows:
             for i, c in enumerate(r[:-1]):
@@ -26,7 +26,7 @@ def pick(rows, *labels):
     return ""
 
 def after(rows, label):
-    """'기타 투자판단과 관련한 중요사항'처럼 다음 줄에 본문이 오는 항목."""
+    """값이 다음 행에 있는 항목 (기타 투자판단 관련 사항 등)"""
     for i, r in enumerate(rows):
         if label.replace(" ", "") in r[0].replace(" ", ""):
             if len(r) > 1 and len(r[-1]) > 1: return r[-1].strip()
@@ -46,9 +46,9 @@ def flag(s):
     return 1.0 if s in ("해당", "이행") else 0.0 if s in ("미해당", "미이행") else np.nan
 
 def parse_contract(rows):
-    """유가증권시장과 코스닥은 서식이 달라 항목 이름을 둘 다 받는다."""
+    """유가/코스닥 서식이 달라서 항목명을 같이 넣음"""
     return dict(
-        # 시장 구분은 지금 기준이 아니라 공시 당시의 서식으로 판단한다 (나중에 상장폐지된 사실이 섞이지 않도록)
+        # 공시 당시 서식으로 시장 구분 (현재 시장 구분을 쓰면 이후 상장폐지 여부가 섞임)
         kosdaq=any(r[0].replace(" ", "").startswith("3.계약상대방") for r in rows),
         kind=pick(rows, "판매ㆍ공급계약 구분"),
         cname=pick(rows, "체결계약명", "세부내용", "판매ㆍ공급계약 내용"),
@@ -76,7 +76,7 @@ def sim(a, b):
     return SequenceMatcher(None, f(a), f(b)).ratio()
 
 def match(c, cand):
-    """해지 공시 c와 같은 회사의 과거 계약들을 비교해 점수를 매긴다."""
+    """해지 공시 c와 같은 회사의 이전 계약을 비교해 가장 점수가 높은 계약 반환"""
     best, top = None, 0.0
     for r in cand.itertuples():
         d = str(r.date.date())
